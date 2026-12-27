@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGemini, parseJsonClean } from "@/server/gemini";
+import { callGemini, MissingApiKeyError, parseJsonClean } from "@/server/gemini";
 import { checkRateLimit } from "@/server/rateLimit";
 import type { ReportLanguage, SimplifiedReport } from "@/types/lab";
 
@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
   }
 
   const contentType = req.headers.get("content-type") || "";
+  const userApiKey = req.headers.get("x-gemini-api-key") || "";
+  const userModel = req.headers.get("x-gemini-model") || undefined;
 
   try {
     // Path 1: Multipart image upload (OCR + Vernacular Simplification via Gemini Vision)
@@ -92,6 +94,8 @@ export async function POST(req: NextRequest) {
 
       const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
       const raw = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: buildSimplifySystemPrompt(language),
         parts: [
           { inlineData: { mimeType: file.type, data: base64 } },
@@ -156,6 +160,8 @@ export async function POST(req: NextRequest) {
         .join("\n");
 
       const answer = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are a reassuring lab-report explainer. ${langGuide}
 Answer strictly in simple words based on the patient's report below, and remind them to confirm treatment decisions with their doctor.`,
         parts: [
@@ -177,6 +183,8 @@ Answer strictly in simple words based on the patient's report below, and remind 
     }
 
     const raw = await callGemini({
+      apiKey: userApiKey,
+      model: userModel,
       systemInstruction: buildSimplifySystemPrompt(language),
       parts: [
         {
@@ -192,9 +200,7 @@ Answer strictly in simple words based on the patient's report below, and remind 
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unexpected server error.";
-    const status = message.includes("GEMINI_API_KEY is not configured")
-      ? 500
-      : 502;
+    const status = err instanceof MissingApiKeyError ? 401 : 502;
     return NextResponse.json({ error: message }, { status });
   }
 }
